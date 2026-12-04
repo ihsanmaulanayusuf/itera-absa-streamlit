@@ -1,6 +1,5 @@
 import joblib
 import numpy as np
-import pandas as pd
 import streamlit as st
 import torch
 from transformers import AutoModel, AutoTokenizer
@@ -15,24 +14,19 @@ st.set_page_config(
 ASPEK_INFO = {
     "lingkungan_aksesibilitas": {
         "nama": "Lingkungan & Aksesibilitas",
-        "deskripsi": "Kondisi cuaca, penghijauan, akses jalan, transportasi, dan area parkir kampus.",
+        "deskripsi": "Cuaca, penghijauan, jalan, transportasi, & parkir.",
     },
     "fasilitas_infrastruktur": {
         "nama": "Fasilitas & Infrastruktur",
-        "deskripsi": "Gedung kuliah, laboratorium, Wi-Fi, kantin, tempat ibadah, dan sarana penunjang.",
+        "deskripsi": "Gedung kuliah, lab, Wi-Fi, kantin, & sarana kampus.",
     },
     "akademik_layanan_reputasi": {
         "nama": "Akademik, Layanan & Reputasi",
-        "deskripsi": "Kualitas dosen, proses perkuliahan, layanan administrasi, dan citra institusi.",
+        "deskripsi": "Dosen, perkuliahan, administrasi, & citra kampus.",
     },
 }
 
 INV_LABEL = {0: "Negatif", 1: "Netral", 2: "Positif"}
-WARNA_BADGE = {
-    "Positif": "🟢 **Positif**",
-    "Netral": "🟡 **Netral**",
-    "Negatif": "🔴 **Negatif**",
-}
 
 
 @st.cache_resource
@@ -67,16 +61,14 @@ def get_embedding(text: str, tokenizer, bert_model):
 
 
 # --- TAMPILAN UTAMA ---
-st.title("🎓 Analisis Sentimen Berbasis Aspek (ABSA)")
-st.subheader("Ulasan Institut Teknologi Sumatera (ITERA)")
-st.caption("Arsitektur: Hybrid IndoBERTweet Embedding + Ensemble 5-Fold XGBoost")
+st.title("🎓 Analisis Sentimen Ulasan ITERA")
+st.caption("Model: Hybrid IndoBERTweet + Ensemble 5-Fold XGBoost")
 
-with st.spinner("Memuat model IndoBERTweet & XGBoost..."):
+with st.spinner("Memuat model..."):
     tokenizer, bert_model, xgb_models = load_models()
 
-# Contoh ulasan cepat untuk demo pameran
 contoh_ulasan = st.selectbox(
-    "Pilih contoh ulasan untuk demo cepat (atau ketik sendiri di bawah):",
+    "Pilih contoh ulasan (atau ketik sendiri di bawah):",
     [
         "-- Ketik ulasan manual --",
         "Dosennya ramah dan kompeten, tapi parkiran motor sering penuh dan panas banget pas siang.",
@@ -89,7 +81,7 @@ default_text = "" if contoh_ulasan == "-- Ketik ulasan manual --" else contoh_ul
 ulasan_input = st.text_area(
     "Masukkan teks ulasan mengenai ITERA:",
     value=default_text,
-    height=120,
+    height=100,
     placeholder="Tulis ulasan kampus ITERA di sini...",
 )
 
@@ -97,42 +89,28 @@ if st.button("🔍 Analisis Sentimen", type="primary", use_container_width=True)
     if not ulasan_input.strip():
         st.warning("Silakan masukkan teks ulasan terlebih dahulu.")
     else:
-        with st.spinner("Mengekstrak fitur semantik & memprediksi..."):
+        with st.spinner("Menganalisis sentimen..."):
             emb = get_embedding(ulasan_input, tokenizer, bert_model)
 
             st.markdown("---")
-            st.markdown("### 📊 Hasil Prediksi per Aspek")
+            st.subheader("Hasil Sentimen per Aspek")
 
-            for aspek_key, info in ASPEK_INFO.items():
-                # Soft voting dari 5 fold
+            cols = st.columns(3)
+            for idx, (aspek_key, info) in enumerate(ASPEK_INFO.items()):
+                # Tetap pakai soft voting 5 fold di belakang layar agar akurat
                 probs_list = [
                     m.predict_proba(emb)[0] for m in xgb_models[aspek_key]
                 ]
                 avg_probs = np.mean(probs_list, axis=0)
-                pred_idx = int(np.argmax(avg_probs))
-                pred_label = INV_LABEL[pred_idx]
+                pred_label = INV_LABEL[int(np.argmax(avg_probs))]
 
-                with st.container(border=True):
-                    col1, col2 = st.columns([3, 1])
-                    with col1:
+                with cols[idx]:
+                    with st.container(border=True):
                         st.markdown(f"**{info['nama']}**")
                         st.caption(info["deskripsi"])
-                    with col2:
-                        st.markdown(f"### {WARNA_BADGE[pred_label]}")
-
-                    # Bar probabilitas tiap kelas
-                    df_prob = pd.DataFrame(
-                        {
-                            "Sentimen": ["Negatif", "Netral", "Positif"],
-                            "Probabilitas (%)": [
-                                round(float(avg_probs[0]) * 100, 1),
-                                round(float(avg_probs[1]) * 100, 1),
-                                round(float(avg_probs[2]) * 100, 1),
-                            ],
-                        }
-                    )
-                    st.bar_chart(
-                        df_prob.set_index("Sentimen"),
-                        height=140,
-                        horizontal=True,
-                    )
+                        if pred_label == "Positif":
+                            st.success("🟢 **Positif**")
+                        elif pred_label == "Negatif":
+                            st.error("🔴 **Negatif**")
+                        else:
+                            st.warning("🟡 **Netral**")
